@@ -1,0 +1,198 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id             String        @id @default(cuid())
+  email          String        @unique
+  name           String?
+  role           UserRole      @default(WORKER)
+  createdAt      DateTime      @default(now())
+  projects       ProjectMember[]
+  progressLogs   ProgressLog[]
+  sentInvoices   Invoice[]      @relation("InvoiceCreator")
+  chats          ChatMessage[]
+}
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  WORKER
+}
+
+model Project {
+  id              String          @id @default(cuid())
+  name            String
+  clientName      String
+  startDate       DateTime
+  endDate         DateTime?
+  createdAt       DateTime        @default(now())
+  offers          Offer[]
+  progressLogs    ProgressLog[]
+  invoices        Invoice[]
+  chatThreads     ChatThread[]
+  reminders       Reminder[]
+  members         ProjectMember[]
+}
+
+model ProjectMember {
+  id         String   @id @default(cuid())
+  user       User     @relation(fields: [userId], references: [id])
+  userId     String
+  project    Project  @relation(fields: [projectId], references: [id])
+  projectId  String
+  role       UserRole
+  assignedAt DateTime @default(now())
+
+  @@unique([userId, projectId])
+}
+
+model Offer {
+  id               String         @id @default(cuid())
+  project          Project        @relation(fields: [projectId], references: [id])
+  projectId        String
+  title            String
+  description      String?
+  createdAt        DateTime       @default(now())
+  totalAmount      Decimal        @db.Decimal(14, 2)
+  lineItems        OfferLineItem[]
+  invoices         Invoice[]
+  changeOrders     ChangeOrder[]
+  status           OfferStatus    @default(ACTIVE)
+}
+
+model ChangeOrder {
+  id          String   @id @default(cuid())
+  offer       Offer    @relation(fields: [offerId], references: [id])
+  offerId     String
+  title       String
+  description String?
+  amount      Decimal  @db.Decimal(14, 2)
+  createdAt   DateTime @default(now())
+}
+
+enum OfferStatus {
+  ACTIVE
+  CLOSED
+}
+
+model OfferLineItem {
+  id              String         @id @default(cuid())
+  offer           Offer          @relation(fields: [offerId], references: [id])
+  offerId         String
+  description     String
+  quantity        Decimal        @db.Decimal(14, 4)
+  unitPrice       Decimal        @db.Decimal(14, 2)
+  createdAt       DateTime       @default(now())
+  progressLogs    ProgressLog[]
+  invoiceLines    InvoiceLine[]
+
+  @@map("offer_line_items")
+}
+
+model ProgressLog {
+  id              String         @id @default(cuid())
+  project         Project        @relation(fields: [projectId], references: [id])
+  projectId       String
+  user            User           @relation(fields: [userId], references: [id])
+  userId          String
+  offerLineItem   OfferLineItem  @relation(fields: [offerLineItemId], references: [id])
+  offerLineItemId String
+  workDate        DateTime
+  description     String
+  quantity        Decimal        @db.Decimal(14, 4)
+  verifiedAmount  Decimal        @db.Decimal(14, 2)
+  createdAt       DateTime       @default(now())
+  billedAt        DateTime?
+  invoiceLine     InvoiceLine?   @relation(fields: [invoiceLineId], references: [id])
+  invoiceLineId   String?
+  isLocked        Boolean        @default(false)
+  status          ProgressLogStatus @default(UNBILLED)
+}
+
+enum ProgressLogStatus {
+  UNBILLED
+  PENDING
+  BILLED
+}
+
+model Invoice {
+  id             String         @id @default(cuid())
+  project        Project        @relation(fields: [projectId], references: [id])
+  projectId      String
+  offer          Offer          @relation(fields: [offerId], references: [id])
+  offerId        String
+  creator        User?          @relation("InvoiceCreator", fields: [creatorId], references: [id])
+  creatorId      String?
+  createdAt      DateTime       @default(now())
+  sentAt         DateTime?
+  status         InvoiceStatus  @default(DRAFT)
+  notes          String?
+  invoiceLines   InvoiceLine[]
+  reminders      Reminder[]
+  totalAmount    Decimal        @db.Decimal(14, 2)
+  remainingBalance Decimal      @db.Decimal(14, 2)
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PAID
+}
+
+model InvoiceLine {
+  id              String         @id @default(cuid())
+  invoice         Invoice        @relation(fields: [invoiceId], references: [id])
+  invoiceId       String
+  offerLineItem   OfferLineItem  @relation(fields: [offerLineItemId], references: [id])
+  offerLineItemId String
+  description     String
+  billedQuantity  Decimal        @db.Decimal(14, 4)
+  unitPrice       Decimal        @db.Decimal(14, 2)
+  lineAmount      Decimal        @db.Decimal(14, 2)
+  progressLogs    ProgressLog[]
+  createdAt       DateTime       @default(now())
+}
+
+model ChatThread {
+  id          String         @id @default(cuid())
+  project     Project        @relation(fields: [projectId], references: [id])
+  projectId   String
+  subject     String
+  createdAt   DateTime       @default(now())
+  messages    ChatMessage[]
+}
+
+model ChatMessage {
+  id                   String      @id @default(cuid())
+  thread               ChatThread  @relation(fields: [threadId], references: [id])
+  threadId             String
+  sender               User        @relation(fields: [senderId], references: [id])
+  senderId             String
+  content              String
+  referencedProjectId  String?
+  referencedInvoiceId  String?
+  createdAt            DateTime    @default(now())
+}
+
+model Reminder {
+  id          String        @id @default(cuid())
+  project     Project       @relation(fields: [projectId], references: [id])
+  projectId   String
+  invoice     Invoice?      @relation(fields: [invoiceId], references: [id])
+  invoiceId   String?
+  title       String
+  dueDate     DateTime
+  status      ReminderStatus @default(OPEN)
+  createdAt   DateTime      @default(now())
+}
+
+enum ReminderStatus {
+  OPEN
+  CLOSED
+}
